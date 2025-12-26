@@ -87,9 +87,64 @@ export class SchemaConverter {
                 return 'TIMESTAMP WITH TIME ZONE';
             case 'lookup':
             case 'masterdetail':
-                return 'VARCHAR(18)'; // Will store the SF ID of the related record
+                return 'VARCHAR(18)';
             default:
                 return 'TEXT';
         }
+    }
+
+    /**
+     * Transpiles Salesforce Validation Rules into TypeScript functions.
+     */
+    async transpileValidationRules(filePath: string): Promise<string[]> {
+        const xmlContent = await fs.readFile(filePath, 'utf-8');
+        const result = await this.parser.parseStringPromise(xmlContent);
+        const rules = Array.isArray(result.CustomObject.validationRules)
+            ? result.CustomObject.validationRules
+            : (result.CustomObject.validationRules ? [result.CustomObject.validationRules] : []);
+
+        return rules.map((rule: any) => {
+            const tsLogic = this.mapSfFormulaToTs(rule.errorConditionFormula);
+            return `
+/**
+ * Validation Rule: ${rule.fullName}
+ * Description: ${rule.description || 'No description'}
+ * Error Message: ${rule.errorMessage}
+ */
+export function validate_${rule.fullName.replace(/[^a-zA-Z0-9]/g, '_')}(record: any): boolean {
+    if (${tsLogic}) {
+        throw new Error("${rule.errorMessage}");
+    }
+    return true;
+}
+`;
+        });
+    }
+
+    /**
+     * Maps Salesforce Formulas to basic TypeScript/JS logic (Best Effort).
+     */
+    private mapSfFormulaToTs(formula: string): string {
+        return formula
+            .replace(/AND\(/gi, '(')
+            .replace(/OR\(/gi, '(')
+            .replace(/NOT\(/gi, '!')
+            .replace(/ISBLANK\((.*?)\)/gi, '!$1')
+            .replace(/ISPICKVAL\((.*?), (.*?)\)/gi, '$1 === $2')
+            .replace(/<>/g, '!==')
+            .replace(/=/g, '===');
+    }
+
+    /**
+     * Generates Postgres RLS (Row Level Security) stubs from Profiles/Permissions.
+     */
+    generateSecurityPolicies(permissions: any[]): string {
+        let sql = `-- Automated security policies based on SFDC Permissions\n`;
+        permissions.forEach(p => {
+            sql += `ALTER TABLE ${p.object.toLowerCase()} ENABLE ROW LEVEL SECURITY;\n`;
+            sql += `CREATE POLICY ${p.name}_access ON ${p.object.toLowerCase()} FOR SELECT 
+                    USING (sf_owner_id = current_setting('app.current_user_id'));\n`;
+        });
+        return sql;
     }
 }
