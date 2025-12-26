@@ -3,6 +3,7 @@ import { SchemaConverter } from './core/schema_converter.js';
 import { LogicTranspiler } from './core/logic_transpiler.js';
 import { FlowTranspiler } from './core/flow_transpiler.js';
 import { GHLLoader } from './core/ghl_loader.js';
+import { GCPAuthenticator } from './core/gcp_authenticator.js';
 import chalk from 'chalk';
 import ora from 'ora';
 import * as fs from 'fs-extra';
@@ -14,6 +15,7 @@ export class ExodusOrchestrator {
     private logicTranspiler: LogicTranspiler;
     private flowTranspiler: FlowTranspiler;
     private ghlLoader: GHLLoader;
+    private gcpAuth: GCPAuthenticator;
 
     constructor() {
         this.extractor = new SalesforceExtractor({
@@ -27,6 +29,7 @@ export class ExodusOrchestrator {
         this.logicTranspiler = new LogicTranspiler();
         this.flowTranspiler = new FlowTranspiler();
         this.ghlLoader = new GHLLoader();
+        this.gcpAuth = new GCPAuthenticator();
     }
 
     async startFullSequence() {
@@ -34,9 +37,15 @@ export class ExodusOrchestrator {
         const spinner = ora('Initializing connection...').start();
 
         try {
-            // PHASE 1: Authenticate
+            // PHASE 0: GCP Authentication
+            spinner.text = 'Authenticating with Google Cloud...';
+            await this.gcpAuth.authenticate();
+            spinner.succeed(chalk.green('GCP Authentication successful'));
+
+            // PHASE 1: Authenticate SFDC
+            spinner.start('Authenticating with Salesforce...');
             await this.extractor.authenticate();
-            spinner.succeed(chalk.green('Authentication successful'));
+            spinner.succeed(chalk.green('SFDC Authentication successful'));
 
             // PHASE 2: Metadata Extraction
             spinner.start('Extracting Metadata (Objects, Flows, Apex)...');

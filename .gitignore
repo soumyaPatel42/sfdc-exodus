@@ -9,3 +9,5 @@ data/*.json
 *.log
 terraform/.terraform
 terraform/terraform.tfstate*
+gcp-token.json
+gcp-credentials.json
