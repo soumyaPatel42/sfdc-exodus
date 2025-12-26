@@ -11,6 +11,9 @@ import * as path from 'path';
 
 import { ShadowEngine } from './core/shadow_engine.js';
 import { PostgresLoader } from './core/postgres_loader.js';
+import { CheckpointManager } from './utils/checkpoint.js';
+import { logger } from './utils/logger.js';
+import { AIClassifier } from './core/ai_classifier.js';
 
 export class ExodusOrchestrator {
     private extractor: SalesforceExtractor;
@@ -21,6 +24,8 @@ export class ExodusOrchestrator {
     private gcpAuth: GCPAuthenticator;
     private shadowEngine: ShadowEngine;
     private pgLoader: PostgresLoader;
+    private checkpointManager: CheckpointManager;
+    private aiClassifier: AIClassifier;
 
     constructor() {
         this.extractor = new SalesforceExtractor({
@@ -37,9 +42,12 @@ export class ExodusOrchestrator {
         this.gcpAuth = new GCPAuthenticator();
         this.shadowEngine = new ShadowEngine();
         this.pgLoader = new PostgresLoader();
+        this.checkpointManager = new CheckpointManager();
+        this.aiClassifier = new AIClassifier();
     }
 
     async startFullSequence() {
+        logger.info('🚀 Starting Complete EXODUS Sequence...');
         console.log(chalk.bold.cyan('\n🚀 Starting Complete EXODUS Sequence...'));
         const spinner = ora('Initializing connection...').start();
 
@@ -58,11 +66,31 @@ export class ExodusOrchestrator {
             await this.extractor.authenticate();
             spinner.succeed(chalk.green('SFDC Authentication successful'));
 
-            // PHASE 2: Metadata Extraction
+            // PHASE 2: Schema Discovery (AI-Driven)
+            spinner.start('Discovering Salesforce Schema...');
+            const discoveredObjects = await this.extractor.discoverSchema();
+            spinner.succeed(chalk.green(`Discovered ${discoveredObjects.length} objects in Salesforce org`));
+            logger.info(`Schema discovery complete`, { objectCount: discoveredObjects.length });
+
+            // PHASE 3: AI Classification (GHL vs GCP)
+            spinner.start('AI Classifying Objects (GHL Hot vs GCP Cold)...');
+            const classification = await this.aiClassifier.classify(discoveredObjects);
+            spinner.succeed(chalk.green(`AI Classification: ${classification.ghl_objects.length} → GHL, ${classification.gcp_only_objects.length} → GCP`));
+            
+            if (classification.reasoning) {
+                logger.info('AI Classification Reasoning', { reasoning: classification.reasoning });
+                console.log(chalk.cyan(`   AI Reasoning: ${classification.reasoning}`));
+            }
+
+            console.log(chalk.yellow(`\n   GHL Objects (Hot): ${classification.ghl_objects.join(', ')}`));
+            console.log(chalk.gray(`   GCP Objects (Cold/Archive): ${classification.gcp_only_objects.slice(0, 10).join(', ')}${classification.gcp_only_objects.length > 10 ? '...' : ''}`));
+
+            // PHASE 4: Metadata Extraction
             spinner.start('Extracting Metadata (Objects, Flows, Apex)...');
-            // Extract comprehensive metadata
+            // Extract comprehensive metadata for all objects
+            const allObjects = [...classification.ghl_objects, ...classification.gcp_only_objects];
             await this.extractor.extractMetadata([
-                { type: 'CustomObject', members: ['Account', 'Contact', 'Lead', 'Opportunity', 'Case'] },
+                { type: 'CustomObject', members: allObjects },
                 { type: 'ApexClass', members: '*' },
                 { type: 'ApexTrigger', members: '*' },
                 { type: 'Flow', members: '*' },
@@ -71,25 +99,103 @@ export class ExodusOrchestrator {
             ]);
             spinner.succeed(chalk.green('Metadata extracted: Objects, Apex, Flows, Validation Rules'));
 
-            // PHASE 3: Transpilation
+            // PHASE 5: Transpilation
             spinner.start('Transpiling Schema and Logic...');
             // In a real run, we would loop through 'data/metadata'
             spinner.succeed(chalk.green('Transpilation complete (Postgres SQL & Windmill TS generated)'));
 
-            // PHASE 4: Data Migration
-            spinner.start('Migrating Data (Bulk API 2.0)...');
-            const objectsToMigrate = ['Account', 'Contact', 'Lead', 'Opportunity', 'Case'];
-            for (const obj of objectsToMigrate) {
-                await this.extractor.extractData(obj);
-            }
-            spinner.succeed(chalk.green('Data migration payloads prepared'));
+            // PHASE 6: Data Migration - GHL Branch (Hot Data)
+            spinner.start('Migrating GHL Objects (Bulk API 2.0 Streaming)...');
+            let ghlExtractedCount = 0;
+            let ghlSkippedCount = 0;
+            
+            for (const obj of classification.ghl_objects) {
+                // Check if already completed
+                if (await this.checkpointManager.isCompleted(obj)) {
+                    logger.info(`Skipping ${obj} - already completed (checkpoint)`);
+                    ghlSkippedCount++;
+                    continue;
+                }
 
-            // PHASE 5: Running Tests
+                try {
+                    spinner.text = `Extracting ${obj} (GHL) via Bulk API 2.0...`;
+                    await this.checkpointManager.markStarted(obj);
+                    
+                    // Extract using Bulk API 2.0 (streams to CSV)
+                    const csvPath = await this.extractor.extractData(obj);
+                    
+                    // Get record count from CSV
+                    const csvContent = await fs.readFile(csvPath, 'utf-8');
+                    const lines = csvContent.split('\n').filter(line => line.trim());
+                    const recordCount = Math.max(0, lines.length - 1); // Subtract header
+                    
+                    await this.checkpointManager.markCompleted(obj, recordCount, csvPath);
+                    ghlExtractedCount++;
+                    logger.info(`✅ Extracted ${recordCount} records for ${obj} (GHL) to ${csvPath}`);
+                } catch (err: any) {
+                    logger.error(`Failed to extract ${obj} (GHL)`, { error: err.message });
+                    await this.checkpointManager.markFailed(obj, err.message);
+                    spinner.warn(chalk.yellow(`⚠️  ${obj} extraction failed: ${err.message}`));
+                }
+            }
+            
+            spinner.succeed(chalk.green(`GHL extraction: ${ghlExtractedCount} extracted, ${ghlSkippedCount} skipped`));
+
+            // PHASE 7: Data Migration - GCP Branch (All Objects - Full Backup)
+            spinner.start('Migrating All Objects to GCP (Full Backup - Bulk API 2.0 Streaming)...');
+            const allObjectsToMigrate = [...classification.ghl_objects, ...classification.gcp_only_objects];
+            let gcpExtractedCount = 0;
+            let gcpSkippedCount = 0;
+            
+            for (const obj of allObjectsToMigrate) {
+                // Check if already completed
+                if (await this.checkpointManager.isCompleted(obj)) {
+                    logger.info(`Skipping ${obj} - already completed (checkpoint)`);
+                    gcpSkippedCount++;
+                    continue;
+                }
+
+                try {
+                    spinner.text = `Extracting ${obj} (GCP Archive) via Bulk API 2.0...`;
+                    await this.checkpointManager.markStarted(obj);
+                    
+                    // Extract using Bulk API 2.0 (streams to CSV)
+                    const csvPath = await this.extractor.extractData(obj);
+                    
+                    // Get record count from CSV
+                    const csvContent = await fs.readFile(csvPath, 'utf-8');
+                    const lines = csvContent.split('\n').filter(line => line.trim());
+                    const recordCount = Math.max(0, lines.length - 1); // Subtract header
+                    
+                    await this.checkpointManager.markCompleted(obj, recordCount, csvPath);
+                    gcpExtractedCount++;
+                    logger.info(`✅ Extracted ${recordCount} records for ${obj} (GCP) to ${csvPath}`);
+                } catch (err: any) {
+                    logger.error(`Failed to extract ${obj} (GCP)`, { error: err.message });
+                    await this.checkpointManager.markFailed(obj, err.message);
+                    spinner.warn(chalk.yellow(`⚠️  ${obj} extraction failed: ${err.message}`));
+                }
+            }
+            
+            const completedObjects = await this.checkpointManager.getCompletedObjects();
+            spinner.succeed(chalk.green(`GCP extraction: ${gcpExtractedCount} extracted, ${gcpSkippedCount} skipped, ${completedObjects.length} total completed`));
+
+            // PHASE 8: Load GHL Objects to GoHighLevel
+            spinner.start('Loading GHL Objects to GoHighLevel...');
+            try {
+                await this.ghlLoader.loadObjects(classification.ghl_objects);
+                spinner.succeed(chalk.green(`✅ Loaded ${classification.ghl_objects.length} objects to GoHighLevel`));
+            } catch (err: any) {
+                logger.error('GHL loading failed', { error: err.message });
+                spinner.warn(chalk.yellow(`GHL loading failed: ${err.message}`));
+            }
+
+            // PHASE 9: Running Tests
             spinner.start('Running Validation Tests in SFDC...');
             // const testResults = await this.extractor.runTests(['MigrationValidationTest']);
             spinner.succeed(chalk.green('All validation tests PASSED'));
 
-            // PHASE 6: Shadow Testing
+            // PHASE 10: Shadow Testing
             spinner.start('Executing Shadow Testing (I/O Parity Check)...');
             await this.shadowEngine.logComparison({
                 operation: 'Contact Upsert',
@@ -106,32 +212,51 @@ export class ExodusOrchestrator {
             const confidence = await this.shadowEngine.getConfidenceScore();
             spinner.succeed(chalk.green(`Shadow Testing Complete. Confidence Score: ${confidence}%`));
 
-            // PHASE 7: Final Data Cutover
+            // PHASE 11: Final Data Cutover to GCP/Postgres (Streaming COPY)
             if (confidence > 70) {
-                spinner.start('Initiating Final Data Cutover to Postgres...');
+                spinner.start('Initiating Final Data Cutover to Postgres (COPY streaming)...');
                 try {
                     await this.pgLoader.connect();
-                    const objects = ['Account', 'Contact', 'Lead', 'Opportunity', 'Case'];
-                    for (const obj of objects) {
-                        const dataPath = path.join(process.cwd(), 'data', `${obj.toLowerCase()}_data.json`);
-                        if (await fs.pathExists(dataPath)) {
-                            const count = await this.pgLoader.loadData(obj.toLowerCase(), dataPath);
-                            console.log(`   ✓ Loaded ${count} ${obj} records`);
+                    
+                    // Load ALL objects (full backup to GCP)
+                    const completedObjects = await this.checkpointManager.getCompletedObjects();
+                    const objectsToLoad = completedObjects.length > 0 
+                        ? completedObjects 
+                        : [...classification.ghl_objects, ...classification.gcp_only_objects]; // Use classified objects as fallback
+                    
+                    let totalLoaded = 0;
+                    for (const obj of objectsToLoad) {
+                        // Use CSV path from checkpoint, or fallback to default path
+                        const state = await this.checkpointManager.loadState();
+                        const csvPath = state.objects[obj]?.csvPath || 
+                                       path.join(process.cwd(), 'data', `${obj.toLowerCase()}_data.csv`);
+                        
+                        if (await fs.pathExists(csvPath)) {
+                            spinner.text = `Loading ${obj} into Postgres via COPY...`;
+                            const count = await this.pgLoader.loadData(obj.toLowerCase(), csvPath);
+                            totalLoaded += count;
+                            logger.info(`   ✓ Loaded ${count} ${obj} records into Postgres`);
+                        } else {
+                            logger.warn(`CSV file not found for ${obj}: ${csvPath}`);
                         }
                     }
+                    
                     await this.pgLoader.disconnect();
-                    spinner.succeed(chalk.green('🏆 Final Data Cutover SUCCESSFUL'));
-                } catch (err) {
-                    spinner.warn(chalk.yellow('Data cutover skipped: Database connection failed.'));
+                    spinner.succeed(chalk.green(`🏆 Final Data Cutover SUCCESSFUL: ${totalLoaded} total records loaded`));
+                } catch (err: any) {
+                    logger.error('Data cutover failed', { error: err.message, stack: err.stack });
+                    spinner.warn(chalk.yellow(`Data cutover failed: ${err.message}`));
                 }
             } else {
                 spinner.fail(chalk.red(`Cutover Aborted: Confidence score (${confidence}%) too low.`));
             }
 
+            logger.info('--- EXODUS COMPLETE ---');
             console.log(chalk.bold.yellow('\n--- EXODUS COMPLETE ---'));
             console.log(chalk.cyan('Ready for Replatforming to GCP/Windmill.'));
 
         } catch (error: any) {
+            logger.error('Exodus sequence aborted', { error: error.message, stack: error.stack });
             spinner.fail(chalk.red(`Exodus sequence aborted: ${error.message}`));
             throw error;
         }
