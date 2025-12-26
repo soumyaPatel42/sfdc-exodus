@@ -7,6 +7,7 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "start": "node --loader ts-node/esm src/index.ts",
+    "dashboard": "npm start dashboard",
     "build": "tsc"
   },
   "keywords": [],

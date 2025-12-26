@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Exodus Shadow Testing Dashboard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+    <div class="background-blobs">
+        <div class="blob blob-1"></div>
+        <div class="blob blob-2"></div>
+        <div class="blob blob-3"></div>
+    </div>
+    
+    <main class="dashboard-container">
+        <header class="header">
+            <div class="logo-area">
+                <span class="logo-icon">🛰️</span>
+                <h1>Exodus <span class="accent">Shadow</span></h1>
+            </div>
+            <div class="status-badge" id="global-confidence">
+                Confidence: <span id="score-value">--</span>%
+            </div>
+        </header>
+
+        <section class="stats-grid">
+            <div class="stat-card">
+                <h3>Total Comparisons</h3>
+                <p id="total-count">0</p>
+            </div>
+            <div class="stat-card">
+                <h3>Success Rate</h3>
+                <p id="success-rate">0%</p>
+            </div>
+            <div class="stat-card">
+                <h3>Parity Mismatches</h3>
+                <p id="mismatch-count">0</p>
+            </div>
+        </section>
+
+        <div class="main-content">
+            <div class="chart-container glass">
+                <h3>Real-time Parity Stream</h3>
+                <canvas id="parityChart"></canvas>
+            </div>
+
+            <div class="logs-container glass">
+                <div class="logs-header">
+                    <h3>Operation Logs</h3>
+                    <div class="filters">
+                        <button class="filter-btn active">All</button>
+                        <button class="filter-btn">Database</button>
+                        <button class="filter-btn">API</button>
+                    </div>
+                </div>
+                <div class="logs-list" id="logs-list">
+                    <!-- Logs will be injected here -->
+                    <div class="log-placeholder">Waiting for migration sequence...</div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script type="module" src="./main.js"></script>
+</body>
+</html>

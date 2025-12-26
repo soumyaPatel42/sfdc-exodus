@@ -34,6 +34,23 @@ program
         console.log(`GHL_API_KEY: ${process.env.GHL_API_KEY ? chalk.green('SET') : chalk.red('MISSING')}`);
     });
 
+program
+    .command('dashboard')
+    .description('Launch the Exodus Shadow Testing Dashboard')
+    .action(async () => {
+        console.log(chalk.bold.cyan('\n🚀 Launching Exodus Shadow Dashboard...'));
+        const { spawn } = await import('child_process');
+        const path = await import('path');
+        
+        spawn('npm', ['run', 'dev'], { 
+            cwd: path.join(process.cwd(), 'dashboard'),
+            stdio: 'inherit',
+            shell: true 
+        });
+        
+        console.log(chalk.green('✔ Dashboard server starting at http://localhost:5173'));
+    });
+
 console.log(chalk.bold.magenta('\n   ▄████████  ▄█   ▄█▄  ▄██████▄  ████████▄  ███    █▄    ▄████████ '));
 console.log(chalk.bold.magenta('  ███    ███ ███ ▄███▀ ███    ███ ███    ███ ███    ███  ███    ███ '));
 console.log(chalk.bold.magenta('  ███    █▀  ███▐██▀   ███    ███ ███    ███ ███    ███  ███    █▀  '));

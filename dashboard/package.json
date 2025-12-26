@@ -1,0 +1,18 @@
+{
+    "name": "exodus-dashboard",
+    "private": true,
+    "version": "1.0.0",
+    "type": "module",
+    "scripts": {
+        "dev": "vite",
+        "build": "vite build",
+        "preview": "vite preview"
+    },
+    "devDependencies": {
+        "vite": "^6.0.0"
+    },
+    "dependencies": {
+        "chart.js": "^4.4.0",
+        "lucide-canvas": "^0.1.1"
+    }
+}
