@@ -60,11 +60,16 @@ export class ExodusOrchestrator {
 
             // PHASE 2: Metadata Extraction
             spinner.start('Extracting Metadata (Objects, Flows, Apex)...');
-            // Extract specific metadata
+            // Extract comprehensive metadata
             await this.extractor.extractMetadata([
-                { type: 'CustomObject', members: ['Account', 'Contact'] }
+                { type: 'CustomObject', members: ['Account', 'Contact', 'Lead', 'Opportunity', 'Case'] },
+                { type: 'ApexClass', members: '*' },
+                { type: 'ApexTrigger', members: '*' },
+                { type: 'Flow', members: '*' },
+                { type: 'ValidationRule', members: '*' },
+                { type: 'WorkflowRule', members: '*' }
             ]);
-            spinner.succeed(chalk.green('Metadata extracted and local tree built'));
+            spinner.succeed(chalk.green('Metadata extracted: Objects, Apex, Flows, Validation Rules'));
 
             // PHASE 3: Transpilation
             spinner.start('Transpiling Schema and Logic...');
@@ -73,7 +78,7 @@ export class ExodusOrchestrator {
 
             // PHASE 4: Data Migration
             spinner.start('Migrating Data (Bulk API 2.0)...');
-            const objectsToMigrate = ['Account', 'Contact', 'Lead'];
+            const objectsToMigrate = ['Account', 'Contact', 'Lead', 'Opportunity', 'Case'];
             for (const obj of objectsToMigrate) {
                 await this.extractor.extractData(obj);
             }
@@ -106,11 +111,12 @@ export class ExodusOrchestrator {
                 spinner.start('Initiating Final Data Cutover to Postgres...');
                 try {
                     await this.pgLoader.connect();
-                    const objects = ['Account', 'Contact', 'Lead'];
+                    const objects = ['Account', 'Contact', 'Lead', 'Opportunity', 'Case'];
                     for (const obj of objects) {
                         const dataPath = path.join(process.cwd(), 'data', `${obj.toLowerCase()}_data.json`);
                         if (await fs.pathExists(dataPath)) {
-                            await this.pgLoader.loadData(obj.toLowerCase(), dataPath);
+                            const count = await this.pgLoader.loadData(obj.toLowerCase(), dataPath);
+                            console.log(`   ✓ Loaded ${count} ${obj} records`);
                         }
                     }
                     await this.pgLoader.disconnect();
