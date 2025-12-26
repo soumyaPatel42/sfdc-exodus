@@ -10,6 +10,7 @@ import * as fs from 'fs-extra';
 import * as path from 'path';
 
 import { ShadowEngine } from './core/shadow_engine.js';
+import { PostgresLoader } from './core/postgres_loader.js';
 
 export class ExodusOrchestrator {
     private extractor: SalesforceExtractor;
@@ -19,6 +20,7 @@ export class ExodusOrchestrator {
     private ghlLoader: GHLLoader;
     private gcpAuth: GCPAuthenticator;
     private shadowEngine: ShadowEngine;
+    private pgLoader: PostgresLoader;
 
     constructor() {
         this.extractor = new SalesforceExtractor({
@@ -34,6 +36,7 @@ export class ExodusOrchestrator {
         this.ghlLoader = new GHLLoader();
         this.gcpAuth = new GCPAuthenticator();
         this.shadowEngine = new ShadowEngine();
+        this.pgLoader = new PostgresLoader();
     }
 
     async startFullSequence() {
@@ -91,6 +94,27 @@ export class ExodusOrchestrator {
             });
             const confidence = await this.shadowEngine.getConfidenceScore();
             spinner.succeed(chalk.green(`Shadow Testing Complete. Confidence Score: ${confidence}%`));
+
+            // PHASE 7: Final Data Cutover
+            if (confidence > 80) {
+                spinner.start('Initiating Final Data Cutover to Postgres...');
+                try {
+                    await this.pgLoader.connect();
+                    const objects = ['Account', 'Contact', 'Lead'];
+                    for (const obj of objects) {
+                        const dataPath = path.join(process.cwd(), 'data', `${obj.toLowerCase()}_data.json`);
+                        if (await fs.pathExists(dataPath)) {
+                            await this.pgLoader.loadData(obj.toLowerCase(), dataPath);
+                        }
+                    }
+                    await this.pgLoader.disconnect();
+                    spinner.succeed(chalk.green('🏆 Final Data Cutover SUCCESSFUL'));
+                } catch (err) {
+                    spinner.warn(chalk.yellow('Data cutover skipped: Database connection failed.'));
+                }
+            } else {
+                spinner.fail(chalk.red(`Cutover Aborted: Confidence score (${confidence}%) too low.`));
+            }
 
             console.log(chalk.bold.yellow('\n--- EXODUS COMPLETE ---'));
             console.log(chalk.cyan('Ready for Replatforming to GCP/Windmill.'));

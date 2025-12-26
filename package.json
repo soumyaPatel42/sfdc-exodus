@@ -30,12 +30,14 @@
     "jsforce": "^3.10.10",
     "open": "^11.0.0",
     "ora": "^9.0.0",
+    "pg": "^8.16.3",
     "xml2js": "^0.6.2"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/fs-extra": "^11.0.4",
     "@types/node": "^22.0.0",
+    "@types/pg": "^8.16.0",
     "@types/xml2js": "^0.4.14",
     "ts-node": "^10.9.2",
     "typescript": "^5.0.0"
