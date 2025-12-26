@@ -1,6 +1,6 @@
 import pkg from 'pg';
 const { Client } = pkg;
-import * as fs from 'fs-extra';
+import fs from 'fs-extra';
 import path from 'path';
 
 export class PostgresLoader {

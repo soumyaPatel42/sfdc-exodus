@@ -1,7 +1,7 @@
 import { authenticate } from '@google-cloud/local-auth';
 import { google } from 'googleapis';
 import * as path from 'path';
-import * as fs from 'fs-extra';
+import fs from 'fs-extra';
 import type { OAuth2Client } from 'google-auth-library';
 
 export class GCPAuthenticator {

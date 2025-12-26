@@ -1,5 +1,5 @@
 import * as jsforce from 'jsforce';
-import * as fs from 'fs-extra';
+import fs from 'fs-extra';
 import * as path from 'path';
 import * as dotenv from 'dotenv';
 import express from 'express';
@@ -39,7 +39,22 @@ export class SalesforceExtractor {
     }
 
     async authenticate(): Promise<void> {
-        if (this.oauth2) {
+        // Check if OAuth credentials are actually configured (not placeholders)
+        const hasRealOAuth = this.oauth2 &&
+            process.env.SF_CLIENT_ID &&
+            process.env.SF_CLIENT_ID !== 'your_oauth_client_id';
+
+        // Try CLI first if OAuth not properly configured
+        if (!hasRealOAuth) {
+            try {
+                await this.loginWithCLI();
+                return;
+            } catch (err) {
+                console.log('SF CLI auth unavailable, trying username/password...');
+            }
+        }
+
+        if (hasRealOAuth) {
             return this.loginWithBrowser();
         }
 
@@ -53,6 +68,36 @@ export class SalesforceExtractor {
         } catch (error) {
             console.error('Authentication failed:', error);
             throw error;
+        }
+    }
+
+    async loginWithCLI(): Promise<void> {
+        console.log('🚀 Attempting to authenticate via Salesforce CLI...');
+        const { execSync } = await import('child_process');
+        try {
+            const result = execSync('sf org display --json', { encoding: 'utf8' });
+            const orgInfo = JSON.parse(result).result;
+
+            this.conn = new jsforce.Connection({
+                instanceUrl: orgInfo.instanceUrl,
+                accessToken: orgInfo.accessToken,
+                version: '60.0'
+            });
+
+            console.log(`✅ Authenticated via SF CLI as ${orgInfo.username}`);
+        } catch (err) {
+            console.log('No default SF CLI org found. Initiating web login...');
+            execSync('sf org login web', { stdio: 'inherit' });
+
+            const result = execSync('sf org display --json', { encoding: 'utf8' });
+            const orgInfo = JSON.parse(result).result;
+
+            this.conn = new jsforce.Connection({
+                instanceUrl: orgInfo.instanceUrl,
+                accessToken: orgInfo.accessToken,
+                version: '60.0'
+            });
+            console.log(`✅ Authenticated via SF CLI as ${orgInfo.username}`);
         }
     }
 
@@ -110,8 +155,12 @@ export class SalesforceExtractor {
         console.log(`Retrieving batch: ${JSON.stringify(types)}`);
         return new Promise((resolve, reject) => {
             const retrieveRequest = {
+                apiVersion: this.conn.version,
                 unpackaged: {
-                    types,
+                    types: types.map(t => ({
+                        name: t.type,
+                        members: Array.isArray(t.members) ? t.members : [t.members]
+                    })),
                     version: this.conn.version
                 }
             };
