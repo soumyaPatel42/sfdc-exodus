@@ -18,7 +18,10 @@ export class ExodusOrchestrator {
     constructor() {
         this.extractor = new SalesforceExtractor({
             loginUrl: process.env.SF_LOGIN_URL || 'https://login.salesforce.com',
-            version: '60.0'
+            version: '60.0',
+            clientId: process.env.SF_CLIENT_ID,
+            clientSecret: process.env.SF_CLIENT_SECRET,
+            redirectUri: process.env.SF_REDIRECT_URI
         });
         this.schemaConverter = new SchemaConverter();
         this.logicTranspiler = new LogicTranspiler();
