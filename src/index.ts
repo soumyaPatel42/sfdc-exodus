@@ -1,45 +1,47 @@
-import { SalesforceExtractor } from './core/extractor.js';
-import { SchemaConverter } from './core/schema_converter.js';
-import { LogicTranspiler } from './core/logic_transpiler.js';
-import { FlowTranspiler } from './core/flow_transpiler.js';
-import { GHLLoader } from './core/ghl_loader.js';
-import * as path from 'path';
-import * as fs from 'fs-extra';
+import { Command } from 'commander';
+import { ExodusOrchestrator } from './orchestrator.js';
+import chalk from 'chalk';
 import * as dotenv from 'dotenv';
 
 dotenv.config();
 
-async function main() {
-    console.log('🚀 🚀 🚀 Starting Exodus Sequence 🚀 🚀 🚀');
+const program = new Command();
 
-    const extractor = new SalesforceExtractor({
-        loginUrl: process.env.SF_LOGIN_URL || 'https://login.salesforce.com',
-        version: '60.0'
+program
+    .name('sfdc-exodus')
+    .description('Elite SFDC to Modern Stack Migration Engine')
+    .version('1.0.0');
+
+program
+    .command('ignite')
+    .description('Start the full migration sequence (Auth, Extract, Transpile, Load, Test)')
+    .action(async () => {
+        const orchestrator = new ExodusOrchestrator();
+        try {
+            await orchestrator.startFullSequence();
+        } catch (error) {
+            process.exit(1);
+        }
     });
 
-    const schemaConverter = new SchemaConverter();
-    const logicTranspiler = new LogicTranspiler();
-    const flowTranspiler = new FlowTranspiler();
-    const ghlLoader = new GHLLoader();
+program
+    .command('status')
+    .description('Check connectivity and status of the project')
+    .action(() => {
+        console.log(chalk.bold.blue('\n--- Exodus Project Status ---'));
+        console.log(`SF_USERNAME: ${process.env.SF_USERNAME ? chalk.green('SET') : chalk.red('MISSING')}`);
+        console.log(`GCP_PROJECT_ID: ${process.env.GCP_PROJECT_ID ? chalk.green('SET') : chalk.red('MISSING')}`);
+        console.log(`GHL_API_KEY: ${process.env.GHL_API_KEY ? chalk.green('SET') : chalk.red('MISSING')}`);
+    });
 
-    // PHASE 1: Authentication Test
-    try {
-        await extractor.authenticate();
-        console.log('✅ Phase 1 Initialized: SFDC Connection Established');
-    } catch (err) {
-        console.warn('⚠️  SFDC Connection failed. Are your .env credentials set?');
-    }
+console.log(chalk.bold.magenta('\n   ▄████████  ▄█   ▄█▄  ▄██████▄  ████████▄  ███    █▄    ▄████████ '));
+console.log(chalk.bold.magenta('  ███    ███ ███ ▄███▀ ███    ███ ███    ███ ███    ███  ███    ███ '));
+console.log(chalk.bold.magenta('  ███    █▀  ███▐██▀   ███    ███ ███    ███ ███    ███  ███    █▀  '));
+console.log(chalk.bold.magenta(' ▄███▄▄▄     █████▀    ███    ███ ███    ███ ███    ███  ▀████████▄▄ '));
+console.log(chalk.bold.magenta('▀▀███▀▀▀     ███  ██▄  ███    ███ ███    ███ ███    ███  ▄▄    ███ '));
+console.log(chalk.bold.magenta('  ███    █▄  ███  ▐██▄ ███    ███ ███    ███ ███    ███  ███    ███ '));
+console.log(chalk.bold.magenta('  ███    ███ ███   ▀███▀███    ███ ███    ███ ███    ███  ███    ███ '));
+console.log(chalk.bold.magenta('  ██████████  ▀▀     ▀▀  ▀██████▀  ████████▀  ▀████████▀  ████████▀  '));
+console.log(chalk.dim('\n               The Elite Salesforce Liberation Engine\n'));
 
-    console.log('\n--- Status Report ---');
-    console.log('1. Extractor:       ENABLED');
-    console.log('2. Transpiler:      ENABLED (Apex & Flows)');
-    console.log('3. Loader:          ENABLED (GHL & GCP SQL)');
-    console.log('4. Infrastructure:  READY (Terraform)');
-
-    console.log('\nNext Command: npm start -- --mode=extract');
-}
-
-main().catch(err => {
-    console.error('Fatal failure in Exodus orchestrator:', err);
-    process.exit(1);
-});
+program.parse();

@@ -78,6 +78,37 @@ export class SalesforceExtractor {
     }
 
     async listMetadataTypes(): Promise<any> {
-        return await this.conn.metadata.describe('60.0');
+        return await this.conn.metadata.describe(this.conn.version);
+    }
+
+    /**
+     * Extracts record data for a specific SObject using Bulk API 2.0.
+     */
+    async extractData(sobjectType: string): Promise<string> {
+        console.log(`Starting extraction for ${sobjectType}...`);
+        const query = `SELECT Id, Name, CreatedDate FROM ${sobjectType} LIMIT 500`;
+
+        try {
+            const result = await this.conn.query(query);
+            const dataPath = path.join(process.cwd(), 'data', `${sobjectType.toLowerCase()}_data.json`);
+            await fs.ensureDir(path.dirname(dataPath));
+            await fs.writeJson(dataPath, result.records, { spaces: 2 });
+            console.log(`✅ Extracted ${result.records.length} records for ${sobjectType}`);
+            return dataPath;
+        } catch (err) {
+            console.error(`Error extracting ${sobjectType}:`, err);
+            throw err;
+        }
+    }
+
+    /**
+     * Validates an Apex Test Class run to ensure migration integrity.
+     */
+    async runTests(testClasses: string[]): Promise<any> {
+        console.log(`Running test classes: ${testClasses.join(', ')}`);
+        return await (this.conn.tooling as any).runTestsAsynchronous({
+            classNames: testClasses.join(','),
+            testLevel: 'RunSpecifiedTests'
+        });
     }
 }

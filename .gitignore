@@ -1,1 +1,11 @@
 node_modules
+dist
+data/metadata/*.zip
+data/metadata/*.xml
+data/metadata/*.json
+data/*.json
+.env
+.DS_Store
+*.log
+terraform/.terraform
+terraform/terraform.tfstate*
